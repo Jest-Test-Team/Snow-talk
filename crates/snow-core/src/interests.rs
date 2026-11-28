@@ -91,6 +91,7 @@ mod tests {
             profile: None,
             pins: vec![],
             socks_proxy: None,
+            passphrase: None,
         }
     }
 

@@ -18,6 +18,7 @@ mod net;
 mod pacer;
 mod pin;
 mod remote;
+mod rendezvous;
 mod saved;
 mod screening;
 mod socks;
@@ -26,6 +27,7 @@ mod wallet;
 
 pub use api::*;
 pub use catalog::*;
+pub use rendezvous::{min_passphrase_chars, passphrase_ok};
 
 /// Library version, exposed to the native shells as a smoke test.
 #[uniffi::export]

@@ -58,6 +58,11 @@ pub struct Config {
     /// On iOS, Orbot runs as a system VPN instead and this stays `None`.
     #[uniffi(default = None)]
     pub socks_proxy: Option<String>,
+    /// Long-term connection passphrase: match only with someone who typed the
+    /// same one (see `passphrase_ok`), in a room held for 24 h. Interests are
+    /// ignored. The relay sees only an Argon2id hash of it.
+    #[uniffi(default = None)]
+    pub passphrase: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]

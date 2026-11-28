@@ -5,7 +5,7 @@
 //! snow-cli net-check --server URL [--socks 127.0.0.1:9050]   # DoH + ECH (+ Tor) diagnostics
 //! snow-cli iap-test-chain --iap-chain DIR        # test CA for the `vip` scenario
 //! snow-cli pair-test [--server URL] [--bucket N] [--messages N] [--marker TEXT]
-//!                    [--scenario basic|reconnect|rotate|chaff|free|flood|burn|tags|disjoint|media|safety|goodchat|report|trusted|grace]
+//!                    [--scenario basic|reconnect|rotate|chaff|free|flood|burn|tags|disjoint|media|safety|goodchat|report|trusted|grace|passphrase]
 //!                    [--tag TEXT]... [--nick NAME]
 //!                    [--paranoid] [--chaff MS] [--config-key HEX]
 //! ```
@@ -127,6 +127,7 @@ struct Args {
     socks: Option<String>,
     config_key: Option<String>,
     iap_chain: Option<String>,
+    passphrase: Option<String>,
 }
 
 fn args() -> Args {
@@ -147,6 +148,7 @@ fn args() -> Args {
         socks: None,
         config_key: None,
         iap_chain: None,
+        passphrase: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
@@ -173,6 +175,7 @@ fn args() -> Args {
             "--iap-chain" => a.iap_chain = Some(it.next().expect("--iap-chain DIR")),
             "--config-key" => a.config_key = Some(it.next().expect("--config-key HEX")),
             "--tag" => a.tags.push(it.next().expect("--tag TEXT")),
+            "--passphrase" => a.passphrase = Some(it.next().expect("--passphrase TEXT")),
             "--nick" => a.nick = Some(it.next().expect("--nick NAME")),
             "--chaff" => {
                 a.chaff_ms = Some(it.next().and_then(|v| v.parse().ok()).expect("--chaff MS"))
@@ -208,6 +211,7 @@ fn client(a: &Args) -> (Arc<SnowClient>, Receiver<Ev>) {
             }),
             pins: a.pins.clone(),
             socks_proxy: a.socks.clone(),
+            passphrase: a.passphrase.clone(),
             config_key: a.config_key.clone(),
         },
         Arc::new(Chan(tx)),
@@ -338,6 +342,15 @@ fn pair_test(a: &Args) -> Result<(), String> {
         "config" | "config-tagging" => {
             a2.tags = vec!["Coffee".into()];
             b2.tags = vec!["coffee".into()];
+        }
+        "passphrase" => {
+            // Same passphrase (typed differently), different interests: they must
+            // still meet, in the private shard, with interests ignored.
+            let p = format!("Snow E2E {}", a.marker);
+            a2.passphrase = Some(p.clone());
+            b2.passphrase = Some(format!("  {}", p.to_lowercase()));
+            a2.tags = vec!["cats".into()];
+            b2.tags = vec!["dogs".into()];
         }
         "disjoint" => {
             // Forced into one bucket, but nothing in common.
@@ -829,6 +842,20 @@ fn pair_test(a: &Args) -> Result<(), String> {
                 return Err("double-spent tokens were accepted".into());
             }
             println!("replayed tokens refused; matched normally instead");
+        }
+        "passphrase" => {
+            // The room is held for the long hold, not the short grace period.
+            ca.panic_wipe();
+            let g = wait(&rb, "B sees disconnect", |ev| match ev {
+                Ev::Peer(PeerEvent::Disconnected { grace_secs }) => Some(*grace_secs),
+                _ => None,
+            })?;
+            if g < 3600 {
+                return Err(format!("passphrase room held only {g}s"));
+            }
+            cb.leave();
+            wait(&rb, "B ended", |ev| ended(ev, EndReason::SelfLeft))?;
+            println!("passphrase rendezvous paired; room held {g}s");
         }
         "grace" => {
             ca.panic_wipe();

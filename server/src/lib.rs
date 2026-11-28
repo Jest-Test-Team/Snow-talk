@@ -2,6 +2,8 @@
 //!
 //! * `GET /pow`   (header `x-snow-bucket: <b>`)     → proof-of-work challenge (57 raw bytes)
 //! * `GET /match` (subprotocols `snowtalk.v1, b.<b>`) → WebSocket to the Matchmaker shard
+//!   (or `snowtalk.v1, b.254, r.<rv>` → the private shard of a passphrase rendezvous;
+//!   `/pow` then takes header `x-snow-rv: <rv>` instead of a bucket)
 //! * `GET /room`  (subprotocols `snowtalk.v1, t.<ticket>`) → WebSocket to the ChatRoom
 //! * `POST /tokens/vip` → exchange an App Store purchase for blind VIP tokens
 //! * `GET /config`, `GET /catalog` → the offline-signed remote config and the
@@ -37,6 +39,23 @@ pub const PROTOCOL: &str = "snowtalk.v1";
 
 /// Bucket value meaning "random matching, no interest tag".
 pub const RANDOM_BUCKET: u8 = 255;
+/// Bucket value of a passphrase rendezvous shard (see [`parse_rv`]).
+pub const RENDEZVOUS_BUCKET: u8 = 254;
+
+/// A rendezvous ID: 16 bytes, hex. Clients derive it from the shared passphrase
+/// with a slow KDF; the relay only ever sees this hash, never the passphrase.
+pub fn parse_rv(s: Option<&str>) -> Option<[u8; 16]> {
+    let s = s?;
+    let mut out = [0u8; 16];
+    (s.len() == 32 && hex::decode_to_slice(s, &mut out).is_ok()).then_some(out)
+}
+/// Bind a PoW challenge to one rendezvous shard: the first 8 bytes of `rand`
+/// carry the rendezvous prefix, so a solution can't be replayed in another one.
+pub fn bind_rv(rand: &mut [u8; 16], rv: &[u8; 16]) {
+    rand[..8].copy_from_slice(&rv[..8]);
+    rand[15] = RENDEZVOUS_BUCKET;
+}
+
 /// Bucket the PoW challenge is bound to (stored in the last byte of `rand`) so a
 /// solution can't be replayed across matchmaker shards.
 pub fn bind_bucket(rand: &mut [u8; 16], bucket: u8) {
@@ -64,12 +83,19 @@ mod entry {
         let path = req.url()?.path().to_string();
         match (req.method(), path.as_str()) {
             (Method::Get, "/pow") => {
-                let b = req.headers().get("x-snow-bucket")?;
-                let Some(bucket) = parse_bucket(b.as_deref()) else {
-                    return Response::error("bad bucket", 400);
-                };
                 let mut rand = random_bytes::<16>();
-                bind_bucket(&mut rand, bucket);
+                if let Some(rv) = req.headers().get("x-snow-rv")? {
+                    let Some(rv) = parse_rv(Some(&rv)) else {
+                        return Response::error("bad rendezvous", 400);
+                    };
+                    bind_rv(&mut rand, &rv);
+                } else {
+                    let b = req.headers().get("x-snow-bucket")?;
+                    let Some(bucket) = parse_bucket(b.as_deref()) else {
+                        return Response::error("bad bucket", 400);
+                    };
+                    bind_bucket(&mut rand, bucket);
+                }
                 let difficulty = env
                     .var("POW_DIFFICULTY")
                     .ok()
@@ -88,13 +114,26 @@ mod entry {
             }
             (Method::Get, "/match") => {
                 require_upgrade(&req)?;
-                let Some(bucket) = parse_bucket(protocol_param(&req, "b.")?.as_deref()) else {
-                    return Response::error("bad bucket", 400);
-                };
                 let ns = env.durable_object("MATCHMAKER")?;
-                let stub = ns.id_from_name(&format!("mm:tw:{bucket}"))?.get_stub()?;
                 let headers = upgrade_headers()?;
-                headers.set("x-snow-bucket", &bucket.to_string())?;
+                let stub = if let Some(rv) = protocol_param(&req, "r.")? {
+                    // Passphrase rendezvous: a shard of its own, so only people
+                    // who typed the same passphrase can meet there.
+                    let Some(rv) = parse_rv(Some(&rv)) else {
+                        return Response::error("bad rendezvous", 400);
+                    };
+                    let rv = hex::encode(rv);
+                    headers.set("x-snow-bucket", &RENDEZVOUS_BUCKET.to_string())?;
+                    headers.set("x-snow-rv", &rv)?;
+                    ns.id_from_name(&format!("mm:rv:{rv}"))?.get_stub()?
+                } else {
+                    let Some(bucket) = parse_bucket(protocol_param(&req, "b.")?.as_deref())
+                    else {
+                        return Response::error("bad bucket", 400);
+                    };
+                    headers.set("x-snow-bucket", &bucket.to_string())?;
+                    ns.id_from_name(&format!("mm:tw:{bucket}"))?.get_stub()?
+                };
                 let fwd = Request::new_with_init(
                     "https://mm/",
                     RequestInit::new().with_headers(headers),

@@ -192,17 +192,15 @@ impl Net {
     }
 }
 
-pub async fn fetch_pow(net: &Net, bucket: u8) -> Result<Vec<u8>, NetError> {
+/// PoW challenge bound to `bucket`, or to the rendezvous shard `rv` (hex).
+pub async fn fetch_pow(net: &Net, bucket: u8, rv: Option<&str>) -> Result<Vec<u8>, NetError> {
     let b = bucket.to_string();
-    let (status, body) = crate::http::request(
-        &net.dialer,
-        &net.relay,
-        "GET",
-        "/pow",
-        &[("x-snow-bucket", &b)],
-        &[],
-    )
-    .await?;
+    let header = match rv {
+        Some(rv) => ("x-snow-rv", rv),
+        None => ("x-snow-bucket", b.as_str()),
+    };
+    let (status, body) =
+        crate::http::request(&net.dialer, &net.relay, "GET", "/pow", &[header], &[]).await?;
     if status != 200 {
         return Err(NetError::Io(format!("PoW fetch: HTTP {status}")));
     }
