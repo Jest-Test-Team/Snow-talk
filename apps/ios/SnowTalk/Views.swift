@@ -26,12 +26,60 @@ struct HomeView: View {
     @State private var picking = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Snow-talk").font(.largeTitle.bold())
+                    Text("Anonymous, end-to-end encrypted chats with strangers. Nothing is stored.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button("How does the privacy work?", action: replayOnboarding).font(.callout)
+                    TextField("Nickname (optional)", text: $model.nickname).textFieldStyle(.roundedBorder)
+                    passphraseSection
+                    interestsSection
+                        .disabled(model.usingPassphrase)
+                        .opacity(model.usingPassphrase ? 0.4 : 1)
+                    Button("Server settings") { advanced.toggle() }.font(.callout)
+                    if advanced || model.serverUrl.isEmpty {
+                        TextField("Relay server URL", text: $model.serverUrl)
+                            .textFieldStyle(.roundedBorder)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    PrivacyExplainer()
+                }
+                .padding(24)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Good-chat tokens: \(model.goodTokens)").font(.caption)
+                Button { model.start() } label: {
+                    Text(model.usingPassphrase ? "Connect with passphrase" : "Find someone")
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.usingPassphrase && !model.passphraseValid)
+            }
+            .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
+        }
+        .sheet(isPresented: $picking) { TagPickerView(model: model) }
+    }
+
+    private var passphraseSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Long-term connection passphrase").font(.headline)
+            TextField("Passphrase (optional)", text: $model.passphrase)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            if model.usingPassphrase && !model.passphraseValid {
+                Text("At least \(model.passphraseMinChars) characters, so strangers can't guess it.")
+                    .font(.caption).foregroundColor(.red)
+            } else {
+                Text("Optional. Two people who type the same passphrase are matched only with each other, and the chat is held for 24 h, so either of you can drop and come back. Interests aren't used. The server only sees a one-way hash of it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var interestsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Snow-talk").font(.largeTitle.bold())
-            Text("Anonymous, end-to-end encrypted chats with strangers. Nothing is stored.")
-                .font(.subheadline).foregroundStyle(.secondary)
-            Button("How does the privacy work?", action: replayOnboarding).font(.callout)
-            TextField("Nickname (optional)", text: $model.nickname).textFieldStyle(.roundedBorder)
             Text("Interests").font(.headline)
             if model.selectedTags.isEmpty {
                 Text("Optional. Only the ones you share with your match are revealed, privately.")
@@ -43,21 +91,27 @@ struct HomeView: View {
             }
             Button("Pick interests (\(model.selectedTags.count)/\(model.maxTagCount))") { picking = true }
                 .buttonStyle(.bordered)
-            Button("Server settings") { advanced.toggle() }.font(.callout)
-            if advanced || model.serverUrl.isEmpty {
-                TextField("Relay server URL", text: $model.serverUrl)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-            Spacer()
-            Text("Good-chat tokens: \(model.goodTokens)").font(.caption)
-            Button { model.start() } label: {
-                Text("Find someone").frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
         }
-        .padding(24)
-        .sheet(isPresented: $picking) { TagPickerView(model: model) }
+    }
+}
+
+/// Where the encryption happens and what the relay can and can't do.
+struct PrivacyExplainer: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How your privacy is protected").font(.subheadline.bold())
+            Text("🔒 Encrypted in the app, before it leaves your phone: every message is end-to-end encrypted on your device (Olm double ratchet), padded to a fixed size, and only then sent, wrapped once more in TLS. Only the other person's phone holds the key to open it.")
+            Text("📡 What the server does: it only pairs two phones and passes fixed-size ciphertext between them. It can't read your messages, doesn't store them, and doesn't log IPs or content. When a chat ends, its keys are destroyed.")
+            Text("🏷️ Interests and passphrases never leave your phone in plain text: the server only sees a coarse group number or a one-way hash.")
+            Text("Not convinced? No problem: the source code is here:")
+            Link("github.com/Jest-Test-Team/Snow-talk",
+                 destination: URL(string: "https://github.com/Jest-Test-Team/Snow-talk")!)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

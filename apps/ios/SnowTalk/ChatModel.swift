@@ -19,6 +19,11 @@ final class ChatModel: ObservableObject, ChatListener, @unchecked Sendable {
     @Published var serverUrl = UserDefaults.standard.string(forKey: "server_url")
         ?? "https://snow-talk.pcleegood.workers.dev"
     @Published var nickname = ""
+    /// Long-term connection passphrase. Never stored; only its hash leaves the device.
+    @Published var passphrase = ""
+    let passphraseMinChars = Int(minPassphraseChars())
+    var usingPassphrase: Bool { !passphrase.trimmingCharacters(in: .whitespaces).isEmpty }
+    var passphraseValid: Bool { passphraseOk(passphrase: passphrase) }
     /// Picked interest keys (canonical, from `catalog`), in pick order.
     @Published var selectedTags: [String] = []
     let catalog: [TagCategory] = tagCatalog()
@@ -76,14 +81,16 @@ final class ChatModel: ObservableObject, ChatListener, @unchecked Sendable {
     private func clientFor() -> SnowClient {
         let nick = nickname.trimmingCharacters(in: .whitespaces)
         let key = [serverUrl.trimmingCharacters(in: .whitespaces), nick,
-                   parsedTags.joined(separator: "\u{0}"), parsedAdultTags.joined(separator: "\u{0}")]
+                   parsedTags.joined(separator: "\u{0}"), parsedAdultTags.joined(separator: "\u{0}"),
+                   usingPassphrase ? passphrase : ""]
         if let c = client, key == clientKey { return c }
         let saved = client?.walletExport() ?? Wallet.load()
         let cfg = Config(
             serverUrl: key[0],
             tags: parsedTags,
             adultTags: parsedAdultTags,
-            profile: UserProfile(nickname: nick.isEmpty ? nil : nick, adultOk: !parsedAdultTags.isEmpty)
+            profile: UserProfile(nickname: nick.isEmpty ? nil : nick, adultOk: !parsedAdultTags.isEmpty),
+            passphrase: usingPassphrase ? passphrase : nil
         )
         let c = SnowClient(cfg: cfg, listener: self)
         if let saved { try? c.walletImport(bytes: saved) }
@@ -95,6 +102,7 @@ final class ChatModel: ObservableObject, ChatListener, @unchecked Sendable {
     func start() {
         let url = serverUrl.trimmingCharacters(in: .whitespaces)
         guard url.hasPrefix("https://") || url.hasPrefix("http://") else { badServer = true; return }
+        guard !usingPassphrase || passphraseValid else { return }
         UserDefaults.standard.set(url, forKey: "server_url")
         let c = clientFor()
         reset()

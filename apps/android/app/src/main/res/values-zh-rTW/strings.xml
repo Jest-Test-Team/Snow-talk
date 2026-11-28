@@ -69,4 +69,14 @@
     <string name="ob5_body">防詐騙提醒在你自己的手機上判斷。檢舉不會傳出任何對話內容，只是讓對方拿不到信譽。信譽 token 是匿名的，追蹤不到你。</string>
     <string name="ob6_title">怎麼使用</string>
     <string name="ob6_body">1. 挑選興趣（選填）\n2. 按「開始配對」\n3. 開始聊天，隨時可以離開或換下一位\n\n這些使用方式都不會影響你的隱私：你的每個選擇、每次配對、每則訊息，伺服器都不會知道。它永遠不知道你是誰、說了什麼。</string>
+    <string name="passphrase_title">長期連線暗號</string>
+    <string name="passphrase_label">暗號（選填）</string>
+    <string name="passphrase_short">至少 %1$d 個字，陌生人才猜不到。</string>
+    <string name="passphrase_hint">選填。輸入同樣暗號的兩個人只會和彼此配對，對話會保留 24 小時，任何一方斷線都能回來接著聊。使用暗號時不比對興趣。伺服器只看得到暗號的單向雜湊。</string>
+    <string name="start_passphrase">用暗號連線</string>
+    <string name="privacy_title">你的隱私怎麼被保護</string>
+    <string name="privacy_layer">🔒 在 App 這一層就加密，訊息離開手機前就已上鎖：每則訊息都先在你的手機上做端對端加密（Olm 雙棘輪），補齊成固定大小，才送出去，傳輸時外面再包一層 TLS。只有對方的手機有鑰匙打開。</string>
+    <string name="privacy_server">📡 伺服器只做兩件事：幫兩支手機配對，以及轉送固定大小的密文。它讀不懂你的訊息、不保存訊息，也不記錄 IP 或內容。對話結束，金鑰立刻銷毀。</string>
+    <string name="privacy_hashes">🏷️ 興趣和暗號都不會以明文離開你的手機：伺服器只看得到粗略的分組號碼或單向雜湊。</string>
+    <string name="privacy_source">不放心？沒問題：原始碼在這：</string>
 </resources>

@@ -70,4 +70,14 @@
     <string name="ob5_body">Scam warnings are worked out on your own phone. Reporting someone sends no conversation at all; it just stops them earning trust. Trust tokens are anonymous and can\'t be traced to you.</string>
     <string name="ob6_title">How to use it</string>
     <string name="ob6_body">1. Pick some interests (optional)\n2. Tap \"Find someone\"\n3. Chat, and leave or move on whenever you like\n\nNone of this costs you privacy: every pick, match and message stays unknown to the server. It never learns who you are or what you say.</string>
+    <string name="passphrase_title">Long-term connection passphrase</string>
+    <string name="passphrase_label">Passphrase (optional)</string>
+    <string name="passphrase_short">At least %1$d characters, so strangers can\'t guess it.</string>
+    <string name="passphrase_hint">Optional. Two people who type the same passphrase are matched only with each other, and the chat is held for 24 h, so either of you can drop and come back. Interests aren\'t used. The server only sees a one-way hash of it.</string>
+    <string name="start_passphrase">Connect with passphrase</string>
+    <string name="privacy_title">How your privacy is protected</string>
+    <string name="privacy_layer">🔒 Encrypted in the app, before it leaves your phone: every message is end-to-end encrypted on your device (Olm double ratchet), padded to a fixed size, and only then sent, wrapped once more in TLS. Only the other person\'s phone holds the key to open it.</string>
+    <string name="privacy_server">📡 What the server does: it only pairs two phones and passes fixed-size ciphertext between them. It can\'t read your messages, doesn\'t store them, and doesn\'t log IPs or content. When a chat ends, its keys are destroyed.</string>
+    <string name="privacy_hashes">🏷️ Interests and passphrases never leave your phone in plain text: the server only sees a coarse group number or a one-way hash.</string>
+    <string name="privacy_source">Not convinced? No problem: the source code is here:</string>
 </resources>

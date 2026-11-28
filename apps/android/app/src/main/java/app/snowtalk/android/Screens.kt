@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -92,8 +95,9 @@ private fun HomeScreen(vm: ChatViewModel, s: UiState) {
         TagPicker(vm) { picking = false }
         return
     }
+    Column(Modifier.fillMaxSize().padding(24.dp)) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.weight(1f).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(Modifier.height(24.dp))
@@ -108,6 +112,27 @@ private fun HomeScreen(vm: ChatViewModel, s: UiState) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Text(stringResource(R.string.passphrase_title), style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = vm.passphrase,
+            onValueChange = { vm.passphrase = it.take(128) },
+            label = { Text(stringResource(R.string.passphrase_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("passphrase"),
+        )
+        if (vm.usingPassphrase && !vm.passphraseValid) {
+            Text(
+                stringResource(R.string.passphrase_short, vm.passphraseMinChars),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Text(stringResource(R.string.passphrase_hint), style = MaterialTheme.typography.bodySmall)
+        }
+        Column(
+            Modifier.alpha(if (vm.usingPassphrase) 0.4f else 1f),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
         Text(stringResource(R.string.tags), style = MaterialTheme.typography.titleSmall)
         if (vm.selectedTags.isEmpty()) {
             Text(stringResource(R.string.tags_hint), style = MaterialTheme.typography.bodySmall)
@@ -118,8 +143,9 @@ private fun HomeScreen(vm: ChatViewModel, s: UiState) {
                 }
             }
         }
-        OutlinedButton(onClick = { picking = true }) {
+        OutlinedButton(onClick = { picking = true }, enabled = !vm.usingPassphrase) {
             Text(stringResource(R.string.pick_tags, vm.selectedTags.size, vm.maxTagCount))
+        }
         }
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(R.string.advanced)) }
         if (advanced) {
@@ -139,16 +165,50 @@ private fun HomeScreen(vm: ChatViewModel, s: UiState) {
                 Switch(checked = vm.useTor, onCheckedChange = { vm.useTor = it })
             }
         }
-        Spacer(Modifier.weight(1f))
+        PrivacyExplainer()
+    }
+        Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.good_tokens, s.goodTokens),
             style = MaterialTheme.typography.bodySmall,
         )
-        Button(onClick = vm::start, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Text(stringResource(R.string.start))
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = vm::start,
+            enabled = !vm.usingPassphrase || vm.passphraseValid,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Text(stringResource(if (vm.usingPassphrase) R.string.start_passphrase else R.string.start))
         }
     }
 }
+
+/** Where the encryption happens and what the relay can and can't do. */
+@Composable
+private fun PrivacyExplainer() {
+    val context = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.privacy_title), style = MaterialTheme.typography.titleSmall)
+        for (id in listOf(R.string.privacy_layer, R.string.privacy_server, R.string.privacy_hashes, R.string.privacy_source)) {
+            Text(stringResource(id), style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            "github.com/Jest-Test-Team/Snow-talk",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL)))
+            },
+        )
+    }
+}
+
+private const val SOURCE_URL = "https://github.com/Jest-Test-Team/Snow-talk"
 
 private val zh: Boolean get() = Locale.getDefault().language == "zh"
 

@@ -23,6 +23,8 @@ import uniffi.snow_core.UserProfile
 import uniffi.snow_core.adultContentEnabled
 import uniffi.snow_core.adultTagCatalog
 import uniffi.snow_core.maxTags
+import uniffi.snow_core.minPassphraseChars
+import uniffi.snow_core.passphraseOk
 import uniffi.snow_core.tagCatalog
 
 /** Everything the screens render. Plaintext lives here only while visible. */
@@ -69,6 +71,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatListener {
     /** Tor mode through Orbot's local SOCKS5 proxy. */
     var useTor by mutableStateOf(prefs.getBoolean(KEY_TOR, false))
     var nickname by mutableStateOf("")
+    /** Long-term connection passphrase. Never stored; only its hash leaves the device. */
+    var passphrase by mutableStateOf("")
+    val passphraseMinChars = minPassphraseChars().toInt()
+    val usingPassphrase: Boolean get() = passphrase.isNotBlank()
+    val passphraseValid: Boolean get() = passphraseOk(passphrase)
     /** Picked interest keys (canonical, from [catalog]), in pick order. */
     val selectedTags = mutableStateListOf<String>()
     val catalog: List<TagCategory> by lazy { tagCatalog() }
@@ -122,6 +129,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatListener {
         val key = listOf(
             serverUrl.trim(), nickname.trim(), parsedTags().joinToString("\u0000"),
             parsedAdultTags().joinToString("\u0000"), useTor.toString(),
+            if (usingPassphrase) passphrase else "",
         )
         client?.let { if (key == clientKey) return it }
         val saved = client?.walletExport() ?: wallet.load()
@@ -135,6 +143,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatListener {
                 adultOk = parsedAdultTags().isNotEmpty(),
             ),
             socksProxy = if (useTor) ORBOT_SOCKS else null,
+            passphrase = if (usingPassphrase) passphrase else null,
         )
         val c = SnowClient(cfg, this)
         saved?.let { runCatching { c.walletImport(it) } }
@@ -149,6 +158,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app), ChatListener {
             _ui.update { it.copy(error = "server") }
             return
         }
+        if (usingPassphrase && !passphraseValid) return
         prefs.edit().putString(KEY_SERVER, url).putBoolean(KEY_TOR, useTor).apply()
         val c = clientFor()
         _ui.value = UiState(chat = ChatState.SolvingPow, goodTokens = c.goodTokens().toInt())
