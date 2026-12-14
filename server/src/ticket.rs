@@ -8,6 +8,8 @@ const BODY_LEN: usize = 32 + 1 + 1 + 1 + 4 + 8;
 
 /// `flags` bit: paranoid mode (VIP constant-rate cover traffic) was granted.
 pub const FLAG_PARANOID: u8 = 1;
+/// `flags` bit: passphrase rendezvous room, held for `LONG_HOLD_SECS` from the start.
+pub const FLAG_LONG: u8 = 2;
 const MAC_LEN: usize = 16;
 const DOMAIN: &[u8] = b"snowtalk-ticket-v1";
 

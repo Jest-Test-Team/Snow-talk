@@ -14,7 +14,7 @@
 //! `GOOD_AFTER_SECS` and both having sent `MIN_ACTIVE_FRAMES`. Tokens are
 //! unlinkable (VOPRF), so the issuer never learns who it rewarded.
 use crate::nullifiers::redeem;
-use crate::ticket::{Kind, Ticket, FLAG_PARANOID};
+use crate::ticket::{Kind, Ticket, FLAG_LONG, FLAG_PARANOID};
 use crate::util::*;
 use serde::{Deserialize, Serialize};
 use snow_proto::{ClientMsg, ErrorCode, ServerMsg};
@@ -108,6 +108,9 @@ struct Rep {
 const RESUME_TICKET_TTL_MS: u64 = 26 * 3600 * 1000;
 /// VIP room hold (`ClientMsg::Extend`). Overridable with `EXTEND_SECS`.
 const DEFAULT_EXTEND_SECS: u32 = 24 * 3600;
+/// Passphrase-rendezvous rooms (`FLAG_LONG`) are held this long from creation,
+/// so either side can drop and come back. Overridable with `LONG_HOLD_SECS`.
+const DEFAULT_LONG_HOLD_SECS: u32 = 24 * 3600;
 /// How long a closed room keeps its metadata before wiping it.
 const CLEANUP_DELAY_MS: i64 = 60_000;
 
@@ -516,6 +519,14 @@ impl DurableObject for ChatRoom {
             s.flags = flags;
         }
         self.put_slot(slot, s).await?;
+        if first_entry && flags & FLAG_LONG != 0 {
+            let mut r = self.rep().await?;
+            if r.extended_until_ms == 0 {
+                r.extended_until_ms =
+                    now_ms() + self.var("LONG_HOLD_SECS", DEFAULT_LONG_HOLD_SECS) as u64 * 1000;
+                self.put_rep(&r).await?;
+            }
+        }
         for old in self.state.get_websockets_with_tag(tag(slot)) {
             let _ = old.close(Some(1000), Some("superseded"));
         }

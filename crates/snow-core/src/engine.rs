@@ -70,9 +70,8 @@ enum EngineError {
     Protocol,
     #[error("config_key is not a 32-byte hex key")]
     BadConfigKey,
-    #[cfg(not(feature = "tor"))]
-    #[error("{0}")]
-    Unsupported(&'static str),
+    #[error("passphrase too short")]
+    BadPassphrase,
 }
 
 /// Plaintext state of one chat, reachable from the UI thread. Wiped when the
@@ -100,9 +99,6 @@ pub struct Shared {
     pub wallet: Arc<std::sync::Mutex<Wallet>>,
     /// Last verified remote config and sponsor catalog.
     pub remote: Arc<std::sync::Mutex<crate::remote::Remote>>,
-    /// Bootstrapped once, on the first chat in Tor mode.
-    #[cfg(feature = "tor")]
-    pub tor: Arc<tokio::sync::OnceCell<crate::tor::TorHandle>>,
 }
 
 /// A chat that has ended for the UI but still owes the server our good-chat
@@ -365,28 +361,17 @@ async fn settle(
     s.room.close().await;
 }
 
+/// Direct, or Tor through the local SOCKS5 proxy (fresh circuit per chat).
 async fn dialer(
     cfg: &Config,
-    shared: &Shared,
+    _shared: &Shared,
     l: &dyn ChatListener,
 ) -> Result<net::Dialer, EngineError> {
-    let Some(dir) = &cfg.tor_dir else {
+    let Some(proxy) = &cfg.socks_proxy else {
         return Ok(net::Dialer::Direct);
     };
-    #[cfg(feature = "tor")]
-    {
-        l.on_state(ChatState::ConnectingTor);
-        let h = shared
-            .tor
-            .get_or_try_init(|| crate::tor::TorHandle::bootstrap(dir))
-            .await?;
-        Ok(net::Dialer::Tor(h.isolated()))
-    }
-    #[cfg(not(feature = "tor"))]
-    {
-        let _ = (dir, shared, l);
-        Err(EngineError::Unsupported("this build has no Tor support"))
-    }
+    l.on_state(ChatState::ConnectingTor);
+    Ok(net::Dialer::Socks(crate::socks::Socks::isolated(proxy)?))
 }
 
 /// Run one chat: a new match, or (`saved`) a VIP session resumed from disk.
@@ -397,6 +382,13 @@ pub async fn run(
     shared: Shared,
     saved: Option<(crate::saved::Saved, ChatSession)>,
 ) {
+    // A passphrase chat is a private rendezvous: interests play no part in it.
+    let mut cfg = cfg;
+    if cfg.passphrase.is_some() {
+        cfg.bucket = None;
+        cfg.tags.clear();
+        cfg.adult_tags.clear();
+    }
     let per_chat = shared.chat.clone();
     let wallet = shared.wallet.clone();
     let remote = shared.remote.clone();
@@ -457,7 +449,23 @@ async fn run_inner(
         let key = crate::remote::parse_key(k).ok_or(EngineError::BadConfigKey)?;
         crate::remote::refresh(&netw, &key, &shared.remote, unix_now()).await;
     }
-    let challenge = net::fetch_pow(&netw, bucket).await?;
+    // Passphrase: the Argon2id hash picks a private shard (slow, so off the runtime).
+    let rv = match cfg.passphrase.clone() {
+        Some(p) => Some(
+            tokio::task::spawn_blocking(move || crate::rendezvous::id(&p))
+                .await
+                .map_err(|_| EngineError::Protocol)?
+                .map(hex::encode)
+                .ok_or(EngineError::BadPassphrase)?,
+        ),
+        None => None,
+    };
+    let bucket = if rv.is_some() {
+        RENDEZVOUS_BUCKET
+    } else {
+        bucket
+    };
+    let challenge = net::fetch_pow(&netw, bucket, rv.as_deref()).await?;
     let c = snow_pow::Challenge::from_bytes(&challenge).map_err(|_| EngineError::Protocol)?;
     let nonce = tokio::task::spawn_blocking(move || c.solve())
         .await
@@ -468,7 +476,11 @@ async fn run_inner(
     let spend = spend_tokens(cfg, &shared, l);
     l.on_state(ChatState::Queued);
     l.on_sponsors(sponsors(cfg, &shared));
-    let mut mm = Ws::connect(&netw, "/match", &format!("b.{bucket}")).await?;
+    let param = match &rv {
+        Some(rv) => format!("b.{bucket}, r.{rv}"),
+        None => format!("b.{bucket}"),
+    };
+    let mut mm = Ws::connect(&netw, "/match", &param).await?;
     mm.send(&ClientMsg::Join {
         pow: snow_proto::PowSolution { challenge, nonce },
         bucket: (bucket != interests::RANDOM_BUCKET).then_some(bucket),
@@ -695,7 +707,12 @@ async fn chat_loop(
             return Ok(end.into());
         }
         if lost {
-            match reconnect(netw, room_url, &mut resume, cmds, &mut outbox, l).await? {
+            let secs = if cfg.passphrase.is_some() {
+                LONG_RECONNECT_SECS
+            } else {
+                RECONNECT_SECS
+            };
+            match reconnect(netw, room_url, &mut resume, cmds, &mut outbox, l, secs).await? {
                 Reconnect::Joined(ws) => {
                     room = *ws;
                     l.on_state(if chat.session.is_some() {
@@ -713,6 +730,11 @@ async fn chat_loop(
 /// How long the UI counts down while we try to get back in. The room is the
 /// authority: once it has given up, resume attempts are rejected.
 const RECONNECT_SECS: u32 = 180;
+/// Passphrase rooms are held for 24 h (`LONG_HOLD_SECS` on the relay), so keep
+/// trying as long as that; the room rejects us once it is gone.
+const LONG_RECONNECT_SECS: u32 = 24 * 3600;
+/// Matchmaker bucket of passphrase rendezvous shards (relay's `RENDEZVOUS_BUCKET`).
+const RENDEZVOUS_BUCKET: u8 = 254;
 
 fn next_rotation(cfg: &Config) -> tokio::time::Instant {
     use rand::Rng;
@@ -751,9 +773,10 @@ async fn reconnect(
     cmds: &mut mpsc::UnboundedReceiver<Cmd>,
     outbox: &mut Vec<Cmd>,
     l: &dyn ChatListener,
+    secs: u32,
 ) -> Result<Reconnect, EngineError> {
     use std::time::Duration;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(RECONNECT_SECS as u64);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs as u64);
     let mut backoff = Duration::from_millis(250);
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());

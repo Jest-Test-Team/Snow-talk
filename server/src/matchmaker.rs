@@ -5,7 +5,7 @@
 //! side gets a short-lived signed ticket plus its handshake role, and both
 //! matchmaker sockets are closed.
 use crate::nullifiers::redeem;
-use crate::ticket::{Kind as TicketKind, Ticket, FLAG_PARANOID};
+use crate::ticket::{Kind as TicketKind, Ticket, FLAG_LONG, FLAG_PARANOID};
 use crate::util::*;
 use serde::{Deserialize, Serialize};
 use snow_proto::{ClientMsg, ErrorCode, Role, ServerMsg};
@@ -36,6 +36,10 @@ struct Att {
     /// In the trusted queue (spent enough good-chat tokens).
     #[serde(default)]
     trusted: bool,
+    /// Passphrase rendezvous shard: the first 8 bytes of its ID, which the PoW
+    /// challenge must carry.
+    #[serde(default)]
+    rv: Option<[u8; 8]>,
 }
 
 #[durable_object]
@@ -90,6 +94,9 @@ impl Matchmaker {
         if c.rand[15] != att.bucket {
             return Ok(false);
         }
+        if att.rv.is_some_and(|rv| c.rand[..8] != rv) {
+            return Ok(false);
+        }
         let k = format!("pow:{}", hex::encode(c.replay_id()));
         let storage = self.state.storage();
         if storage.get::<u64>(&k).await?.is_some() {
@@ -121,6 +128,8 @@ impl DurableObject for Matchmaker {
             .get("x-snow-bucket")?
             .and_then(|v| v.parse::<u8>().ok())
             .unwrap_or(crate::RANDOM_BUCKET);
+        let rv = crate::parse_rv(req.headers().get("x-snow-rv")?.as_deref())
+            .map(|rv| <[u8; 8]>::try_from(&rv[..8]).unwrap());
         let pair = WebSocketPair::new()?;
         self.state.accept_web_socket(&pair.server);
         pair.server.serialize_attachment(Att {
@@ -130,6 +139,7 @@ impl DurableObject for Matchmaker {
             since_ms: now_ms(),
             paranoid: false,
             trusted: false,
+            rv,
         })?;
         self.ensure_sweep_alarm().await?;
         upgrade_response(pair.client)
@@ -207,12 +217,13 @@ impl DurableObject for Matchmaker {
         hex::decode_to_slice(&room_id, &mut room).map_err(|e| Error::RustError(e.to_string()))?;
         let key = secret(&self.env, "TICKET_KEY")?;
         let exp = now_ms() + TICKET_TTL_MS;
+        let long = if att.rv.is_some() { FLAG_LONG } else { 0 };
         let ticket = |slot, paranoid: bool| {
             Ticket {
                 room,
                 slot,
                 kind: TicketKind::Join,
-                flags: if paranoid { FLAG_PARANOID } else { 0 },
+                flags: long | if paranoid { FLAG_PARANOID } else { 0 },
                 gen: 0,
                 exp,
             }

@@ -36,7 +36,7 @@ publish_config() {
   done
 }
 MASTER=$(sed -n 's/^TOKEN_MASTER="\(.*\)"$/\1/p' server/.dev.vars)
-for s in ${SCENARIOS:-basic reconnect rotate chaff free flood burn tags disjoint media safety goodchat report trusted extend grace vip}; do
+for s in ${SCENARIOS:-basic reconnect rotate chaff free flood burn tags disjoint media safety goodchat report trusted extend grace passphrase vip}; do
   echo "== scenario: $s"
   ./target/debug/snow-cli pair-test --messages "${MESSAGES:-3}" --marker "$MARKER" --scenario "$s" --iap-chain "$CFG"
 done
